@@ -1,0 +1,434 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id          String    @id @default(cuid())
+  email       String    @unique
+  name        String?
+  avatarUrl   String?
+  role        UserRole  @default(MEMBER)
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id])
+  auditLogs   AuditLog[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([householdId])
+}
+
+enum UserRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+model Household {
+  id              String            @id @default(cuid())
+  name            String
+  timezone        String            @default("America/Los_Angeles")
+  users           User[]
+  rooms           Room[]
+  devices         Device[]
+  integrations    Integration[]
+  alerts          Alert[]
+  automations     Automation[]
+  scenes          Scene[]
+  schedules       Schedule[]
+  recommendations Recommendation[]
+  auditLogs       AuditLog[]
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+}
+
+model Room {
+  id          String    @id @default(cuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id])
+  name        String
+  floor       Int       @default(1)
+  type        RoomType  @default(OTHER)
+  iconKey     String?
+  devices     Device[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([householdId])
+}
+
+enum RoomType {
+  LIVING_ROOM
+  BEDROOM
+  KITCHEN
+  BATHROOM
+  OFFICE
+  GARAGE
+  OUTDOOR
+  HALLWAY
+  OTHER
+}
+
+model Device {
+  id              String             @id @default(cuid())
+  householdId     String
+  household       Household          @relation(fields: [householdId], references: [id])
+  roomId          String?
+  room            Room?              @relation(fields: [roomId], references: [id])
+  integrationId   String
+  integration     Integration        @relation(fields: [integrationId], references: [id])
+  vendorDeviceId  String
+  name            String
+  type            DeviceType
+  vendor          Vendor
+  model           String?
+  firmwareVersion String?
+  isOnline        Boolean            @default(false)
+  lastSeenAt      DateTime?
+  isFavorite      Boolean            @default(false)
+  metadata        Json               @default("{}")
+  capabilities    DeviceCapability[]
+  sensorReadings  SensorReading[]
+  energyReadings  EnergyReading[]
+  cameraEvents    CameraEvent[]
+  thermostatState ThermostatState?
+  deviceAlerts    Alert[]            @relation("AlertDevice")
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  @@unique([integrationId, vendorDeviceId])
+  @@index([householdId, type])
+  @@index([householdId, vendor])
+}
+
+enum DeviceType {
+  CAMERA
+  THERMOSTAT
+  LIGHT_BULB
+  LIGHT_STRIP
+  SMART_PLUG
+  MOTION_SENSOR
+  DOOR_SENSOR
+  TEMPERATURE_SENSOR
+  HUMIDITY_SENSOR
+  AIR_QUALITY_SENSOR
+  SMOKE_DETECTOR
+  LOCK
+  HUB
+  UNKNOWN
+}
+
+enum Vendor {
+  WYZE
+  NEST
+  GOVEE
+  KASA
+  MERAKI
+  MANUAL
+}
+
+model DeviceCapability {
+  id         String  @id @default(cuid())
+  deviceId   String
+  device     Device  @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  type       CapType
+  isReadable Boolean @default(true)
+  isWritable Boolean @default(false)
+  unit       String?
+  minValue   Float?
+  maxValue   Float?
+  enumValues String[] @default([])
+  lastValue  String?
+  updatedAt  DateTime @updatedAt
+
+  @@unique([deviceId, type])
+}
+
+enum CapType {
+  ON_OFF
+  BRIGHTNESS
+  COLOR_HSB
+  COLOR_TEMP_K
+  TEMPERATURE
+  HUMIDITY
+  CO2_PPM
+  VOC_PPB
+  PM25
+  MOTION_DETECTED
+  DOOR_OPEN
+  THERMOSTAT_MODE
+  THERMOSTAT_FAN
+  TARGET_TEMP
+  ENERGY_WATTS
+  ENERGY_KWH
+  STREAMING_URL
+  SNAPSHOT_URL
+  LOCK_STATE
+  BATTERY_LEVEL
+}
+
+model Integration {
+  id             String              @id @default(cuid())
+  householdId    String
+  household      Household           @relation(fields: [householdId], references: [id])
+  vendor         Vendor
+  displayName    String
+  enabled        Boolean             @default(true)
+  credentials    Json                @default("{}")
+  pollIntervalMs Int                 @default(30000)
+  lastSyncedAt   DateTime?
+  devices        Device[]
+  health         IntegrationHealth[]
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  @@index([householdId])
+}
+
+model IntegrationHealth {
+  id            String      @id @default(cuid())
+  integrationId String
+  integration   Integration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  status        HealthStatus
+  message       String?
+  latencyMs     Int?
+  checkedAt     DateTime    @default(now())
+
+  @@index([integrationId, checkedAt])
+}
+
+enum HealthStatus {
+  HEALTHY
+  DEGRADED
+  ERROR
+  UNKNOWN
+}
+
+model SensorReading {
+  id         String   @id @default(cuid())
+  deviceId   String
+  device     Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  type       CapType
+  value      Float
+  unit       String
+  recordedAt DateTime @default(now())
+
+  @@index([deviceId, type, recordedAt])
+}
+
+model EnergyReading {
+  id         String   @id @default(cuid())
+  deviceId   String
+  device     Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  wattsNow   Float
+  kwhToday   Float    @default(0)
+  kwhMonth   Float    @default(0)
+  costToday  Float?
+  costMonth  Float?
+  tariffRate Float?
+  recordedAt DateTime @default(now())
+
+  @@index([deviceId, recordedAt])
+}
+
+model CameraEvent {
+  id           String          @id @default(cuid())
+  deviceId     String
+  device       Device          @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  type         CameraEventType
+  thumbnailUrl String?
+  clipUrl      String?
+  duration     Int?
+  confidence   Float?
+  labels       String[]        @default([])
+  recordedAt   DateTime        @default(now())
+
+  @@index([deviceId, recordedAt])
+  @@index([deviceId, type])
+}
+
+enum CameraEventType {
+  MOTION
+  PERSON
+  PACKAGE
+  VEHICLE
+  ANIMAL
+  SOUND
+  MANUAL
+}
+
+model ThermostatState {
+  id              String         @id @default(cuid())
+  deviceId        String         @unique
+  device          Device         @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  currentTempC    Float
+  targetTempC     Float
+  mode            ThermostatMode
+  fanMode         FanMode
+  humidity        Float?
+  isHeating       Boolean        @default(false)
+  isCooling       Boolean        @default(false)
+  scheduleEnabled Boolean        @default(true)
+  ecoMode         Boolean        @default(false)
+  updatedAt       DateTime       @updatedAt
+}
+
+enum ThermostatMode {
+  HEAT
+  COOL
+  HEAT_COOL
+  OFF
+  ECO
+}
+
+enum FanMode {
+  AUTO
+  ON
+  OFF
+}
+
+model Alert {
+  id             String        @id @default(cuid())
+  householdId    String
+  household      Household     @relation(fields: [householdId], references: [id])
+  deviceId       String?
+  device         Device?       @relation("AlertDevice", fields: [deviceId], references: [id])
+  severity       AlertSeverity
+  category       AlertCategory
+  title          String
+  message        String
+  isRead         Boolean       @default(false)
+  isAcknowledged Boolean       @default(false)
+  acknowledgedAt DateTime?
+  resolvedAt     DateTime?
+  metadata       Json          @default("{}")
+  createdAt      DateTime      @default(now())
+
+  @@index([householdId, isAcknowledged, createdAt])
+  @@index([householdId, severity])
+}
+
+enum AlertSeverity {
+  INFO
+  WARNING
+  ERROR
+  CRITICAL
+}
+
+enum AlertCategory {
+  DEVICE_OFFLINE
+  MOTION_DETECTED
+  TEMPERATURE_THRESHOLD
+  HUMIDITY_THRESHOLD
+  ENERGY_SPIKE
+  AIR_QUALITY
+  SECURITY
+  LEAK_DETECTED
+  AUTOMATION_FAILED
+  INTEGRATION_ERROR
+  SYSTEM
+}
+
+model Automation {
+  id          String    @id @default(cuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id])
+  name        String
+  description String?
+  enabled     Boolean   @default(true)
+  trigger     Json
+  conditions  Json      @default("[]")
+  actions     Json
+  lastRunAt   DateTime?
+  runCount    Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([householdId, enabled])
+}
+
+model Schedule {
+  id          String    @id @default(cuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id])
+  name        String
+  deviceIds   String[]
+  enabled     Boolean   @default(true)
+  cronExpr    String
+  timezone    String    @default("America/Los_Angeles")
+  actions     Json
+  nextRunAt   DateTime?
+  lastRunAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([householdId, enabled])
+}
+
+model Scene {
+  id          String    @id @default(cuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id])
+  name        String
+  iconKey     String?
+  color       String?
+  category    String    @default("custom")
+  isActive    Boolean   @default(false)
+  actions     Json
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([householdId])
+}
+
+model Recommendation {
+  id             String                 @id @default(cuid())
+  householdId    String
+  household      Household              @relation(fields: [householdId], references: [id])
+  category       RecommendationCategory
+  title          String
+  body           String
+  savingsKwh     Float?
+  savingsDollars Float?
+  isDismissed    Boolean                @default(false)
+  isSnoozed      Boolean                @default(false)
+  snoozedUntil   DateTime?
+  autoApply      Boolean                @default(false)
+  createdAt      DateTime               @default(now())
+  expiresAt      DateTime?
+
+  @@index([householdId, isDismissed])
+}
+
+enum RecommendationCategory {
+  ENERGY_SAVING
+  SECURITY
+  COMFORT
+  MAINTENANCE
+  AUTOMATION
+  HOLIDAY_LIGHTING
+}
+
+model AuditLog {
+  id          String    @id @default(cuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id])
+  userId      String?
+  user        User?     @relation(fields: [userId], references: [id])
+  action      String
+  entityType  String
+  entityId    String
+  before      Json?
+  after       Json?
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime  @default(now())
+
+  @@index([householdId, createdAt])
+  @@index([entityType, entityId])
+}
